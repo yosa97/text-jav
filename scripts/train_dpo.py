@@ -429,8 +429,8 @@ def main():
                 ),
             )
 
-            min_lr = training_args.learning_rate * 0.3
-            max_lr = training_args.learning_rate * 3
+            min_lr = training_args.learning_rate * 0.98
+            max_lr = training_args.learning_rate * 1.28
             use_lora = (peft_config is not None)
 
             effective_lr, _, _, num_evals = find_lr_and_continue(

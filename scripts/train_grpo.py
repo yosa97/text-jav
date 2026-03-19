@@ -484,8 +484,8 @@ def main():
             f"(config LR: {training_args.learning_rate:.2e})"
         )
 
-        _start_lr = training_args.learning_rate * 0.3
-        _end_lr   = training_args.learning_rate * 3
+        _start_lr = training_args.learning_rate * 0.98
+        _end_lr   = training_args.learning_rate * 1.28
 
         found_lr = find_grpo_lr(
             model=model,
