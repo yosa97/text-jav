@@ -343,7 +343,7 @@ def get_training_json(train_info: dict) -> dict:
     if not config.get("use_vllm", True):
         run_config["use_vllm"] = False
 
-    if train_info["find_lk_lr"] and allow_find_lk_lr:
+    if train_info["find_lk_lr"] and allow_find_lk_lr and config["gpu_count"] == 1:
         # get lr from lrs_lookup.py
         has_python_execution = contain_python_execution(train_info["dataset_type"])
         if not has_python_execution:
