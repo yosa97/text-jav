@@ -10,7 +10,6 @@ BETA_DPO = 0.1
 from datetime import datetime 
 from dpo_config import get_config as get_dpo_config
 from model_utility import get_model_num_params
-from data_cleansing import cleanse_dataset
 
 
 REMOVE_ADD_TOKEN = {
@@ -56,32 +55,18 @@ def remove_empty_items(items: list):
 
 
 def split_dataset(total_data_path: str, train_data_path: str, dev_data_path: str, seed: int = 42, dev_size: int = 200, max_data_size: int = -1, model: str = ""):
-    """Split the dataset into train and dev with data cleansing.
-    
-    Applies shared data_cleansing pipeline (aligned with G.O.D validator):
-    - Type validation & stringify
-    - Empty field removal (prompt/chosen/rejected)
-    - Identical chosen/rejected removal (prevents DPO loss ≈ ln(2))
-    - Short text filtering (min_length=5)
-    - Repetition detection
-    - Low information content filtering
-    - Deduplication
-    - [PAD] token removal
-    """
+    """Split the dataset into train and dev"""
     # Load the dataset
     with open(total_data_path, 'r') as file:
         data = json.load(file)
     
     random.seed(seed)
     random.shuffle(data)
-    
-    # --- Data cleansing via shared module ---
-    pad_tokens = ["[PAD]"]
+    stringify_wrong_item(data)
+    data = remove_empty_items(data)
     if model in REMOVE_ADD_TOKEN:
-        pad_tokens.append(REMOVE_ADD_TOKEN[model])
-        print(f"Adding model-specific token '{REMOVE_ADD_TOKEN[model]}' to pad_tokens for {model}")
-    
-    data = cleanse_dataset(data, "dpo", pad_tokens=pad_tokens)
+        print(f"Removing {REMOVE_ADD_TOKEN[model]} token from {model}")
+        data = remove_sep_token(data, REMOVE_ADD_TOKEN[model])
     
     if max_data_size > 0:
         data = data[:max_data_size]

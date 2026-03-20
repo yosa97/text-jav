@@ -17,7 +17,6 @@ import os
 import shutil
 import typer
 from instruct_config import get_instruct_config
-from data_cleansing import cleanse_dataset
 from model_utility import get_model_num_params
 
 
@@ -136,19 +135,117 @@ def _load_evaluation_dataset(
 
 
 
+def is_repetitive(text, threshold=0.5):
+    """Check if text is too repetitive."""
+    try:
+        if not text or len(text) < 10:
+            return False
+        words = text.split()
+        if len(words) < 10:
+            return False
+        unique_words = len(set(words))
+        repetition_ratio = unique_words / len(words)
+        return repetition_ratio < threshold
+    except Exception:
+        return False
+
+
+def has_low_information_content(text):
+    """Check if text has low information content (too many common words)."""
+    try:
+        if not text:
+            return True
+        common_words = {
+            'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to',
+            'for', 'of', 'with', 'by', 'is', 'are', 'was', 'were', 'be',
+            'been', 'being', 'have', 'has', 'had', 'do', 'does', 'did',
+            'will', 'would', 'should', 'could', 'may', 'might', 'must', 'can',
+        }
+        words = text.lower().split()
+        if len(words) == 0:
+            return True
+        common_ratio = sum(1 for w in words if w in common_words) / len(words)
+        return common_ratio > 0.6
+    except Exception:
+        return False
+
+
 def remove_empty_output_items(items: list):
-    """Remove empty and low-quality output items using shared data_cleansing module.
-    
-    Delegates to cleanse_dataset(items, 'instruct') which applies:
-    - Type validation & stringify
-    - Empty field removal
-    - Short text filtering (min_length=5)
-    - Repetition detection
-    - Low information content filtering
-    - Deduplication
-    - [PAD] token removal
-    """
-    return cleanse_dataset(items, "instruct")
+    """Remove empty and low-quality output items with enhanced filtering."""
+    result = []
+    filtered_count = 0
+    seen = set()
+    for item in items:
+        try:
+            # Basic filtering
+            if "output" in item and not item["output"]:
+                filtered_count += 1
+                continue
+            if "input" in item and "instruct" in item:
+                if not item["instruct"] and not item["input"]:
+                    filtered_count += 1
+                    continue
+            if "output" in item and type(item["output"]) is not str:
+                filtered_count += 1
+                continue
+
+            if (
+                "instruct" in item
+                and type(item["instruct"]) is not str
+                and item["instruct"] is not None
+            ):
+                filtered_count += 1
+                continue
+            if (
+                "input" in item
+                and type(item["input"]) is not str
+                and item["input"] is not None
+            ):
+                filtered_count += 1
+                continue
+
+            output = item.get("output", "")
+            if output:
+                # Filter very short outputs
+                if len(output.strip()) < 5:
+                    filtered_count += 1
+                    continue
+                # Filter repetitive outputs
+                if is_repetitive(output):
+                    filtered_count += 1
+                    continue
+                # Filter low information content
+                if has_low_information_content(output):
+                    filtered_count += 1
+                    continue
+
+            # Deduplicate
+            key = (
+                item.get("instruct", ""),
+                item.get("input", ""),
+                item.get("output", ""),
+            )
+            if key in seen:
+                filtered_count += 1
+                continue
+            seen.add(key)
+
+            result.append(item)
+        except Exception as e:
+            # If any item causes an error, keep it rather than crash
+            print(f"Warning: quality filter error on item, keeping it: {e}")
+            result.append(item)
+
+    if filtered_count > 0:
+        print(f"Filtered out {filtered_count} low-quality items")
+    return result
+
+
+def replace_wrong_token_in_item(item: dict):
+    for key in item:
+        if type(item[key]) is str:
+            item[key] = item[key].replace("[PAD]", "")
+    return item
 
 def split_dataset(
     total_data_path: str,
@@ -274,8 +371,6 @@ def main(training_request_path: str):
         tokenizer.pad_token = tokenizer.eos_token
     max_length = -1  # default value in test_axolot.yml
 
-    tokenizer.padding_side = "left"  # Left padding for causal LMs
-    
     if "max_length" in training_request["train_request"]:
         max_length = training_request["train_request"]["max_length"]
 
