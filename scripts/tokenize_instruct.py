@@ -274,6 +274,8 @@ def main(training_request_path: str):
         tokenizer.pad_token = tokenizer.eos_token
     max_length = -1  # default value in test_axolot.yml
 
+    tokenizer.padding_side = "left"  # Left padding for causal LMs
+    
     if "max_length" in training_request["train_request"]:
         max_length = training_request["train_request"]["max_length"]
 
