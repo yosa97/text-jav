@@ -16,9 +16,6 @@ import requests
 import os
 import shutil
 import typer
-from instruct_config import get_instruct_config
-from data_cleansing import cleanse_dataset
-from model_utility import get_model_num_params
 
 
 def _process_custom_dataset_fields(custom_type_dict: dict) -> dict:
@@ -137,18 +134,37 @@ def _load_evaluation_dataset(
 
 
 def remove_empty_output_items(items: list):
-    """Remove empty and low-quality output items using shared data_cleansing module.
-    
-    Delegates to cleanse_dataset(items, 'instruct') which applies:
-    - Type validation & stringify
-    - Empty field removal
-    - Short text filtering (min_length=5)
-    - Repetition detection
-    - Low information content filtering
-    - Deduplication
-    - [PAD] token removal
-    """
-    return cleanse_dataset(items, "instruct")
+    result = []
+    for item in items:
+        if "output" in item and not item["output"]:
+            continue
+        if "input" in item and "instruct" in item:
+            if not item["instruct"] and not item["input"]:
+                continue
+        if "output" in item and type(item["output"]) is not str:
+            continue
+
+        if (
+            "instruct" in item
+            and type(item["instruct"]) is not str
+            and item["instruct"] is not None
+        ):
+            continue
+        if (
+            "input" in item
+            and type(item["input"]) is not str
+            and item["input"] is not None
+        ):
+            continue
+        result.append(item)
+    return result
+
+
+def replace_wrong_token_in_item(item: dict):
+    for key in item:
+        if type(item[key]) is str:
+            item[key] = item[key].replace("[PAD]", "")
+    return item
 
 def split_dataset(
     total_data_path: str,
@@ -158,40 +174,32 @@ def split_dataset(
     dev_size: int = 200,
     max_data_size: int = -1
 ):
-    """Split the dataset into train and dev with test distribution matching."""
+    """Split the dataset into train and dev"""
     # Load the dataset
     with open(total_data_path, "r") as file:
         data = json.load(file)
 
+    random.seed(seed)
+    random.shuffle(data)
     if max_data_size > 0:
         data = data[:max_data_size]
 
-    # Use last N samples for dev set (better matches test distribution)
-    # Fallback to random split for small datasets
-    if len(data) > dev_size * 2:
-        dev_items = data[-dev_size:]
-        train_items = data[:-dev_size]
-        print(f"Using last {dev_size} samples for dev set (test distribution matching)")
-    else:
-        random.seed(seed)
-        random.shuffle(data)
-        dev_items = data[:dev_size]
-        train_items = data[dev_size:]
-        print(f"Using random split for dev set (dataset too small for distribution matching)")
-
+    # Split the dataset into train and dev
+    dev_items = data[:dev_size]
+    train_items = data[dev_size:]
     # Save the train and dev datasets
     with open(train_data_path, "w") as file:
         before_len = len(train_items)
         train_items = remove_empty_output_items(train_items)
         after_len = len(train_items)
-        print(f"Removed {before_len - after_len} low-quality items from train_ds")
+        print(f"Removed {before_len - after_len} empty output items from train_ds")
         json.dump(train_items, file, ensure_ascii=False)
 
     with open(dev_data_path, "w") as file:
         before_len = len(dev_items)
         dev_items = remove_empty_output_items(dev_items)
         after_len = len(dev_items)
-        print(f"Removed {before_len - after_len} low-quality items from dev_ds")
+        print(f"Removed {before_len - after_len} empty output items from dev_ds")
         json.dump(dev_items, file, ensure_ascii=False)
 
     print(
@@ -245,24 +253,11 @@ def main(training_request_path: str):
         print(
             f"Max data size is {max_data_size}, so we will only extract {max_data_size} samples randomly"
         )
-    dev_size = int(training_request["train_request"].get("dev_size", 0) or 0)
-    if dev_size <= 0:
-        try:
-            model_name = training_request["train_request"]["model_name"]
-            model_path = training_request["train_request"]["model_path"]
-            param_nums = get_model_num_params(model_name, model_path)
-            instruct_cfg = get_instruct_config(param_nums)
-            dev_size = instruct_cfg.get("dev_size", 200)
-            print(f"dev_size={dev_size} (from instruct_config, param_nums={param_nums})")
-        except Exception as e:
-            dev_size = 200
-            print(f"dev_size fallback to {dev_size} (instruct_config lookup failed: {e})")
 
     split_dataset(
         total_path,
         train_path,
         dev_path,
-        dev_size=dev_size,
         max_data_size=max_data_size,
     )
     
@@ -274,8 +269,6 @@ def main(training_request_path: str):
         tokenizer.pad_token = tokenizer.eos_token
     max_length = -1  # default value in test_axolot.yml
 
-    tokenizer.padding_side = "left"  # Left padding for causal LMs
-    
     if "max_length" in training_request["train_request"]:
         max_length = training_request["train_request"]["max_length"]
 

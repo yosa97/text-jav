@@ -8,9 +8,6 @@ TRL_DPO_FIELD_CHOSEN = "chosen"
 TRL_DPO_FIELD_REJECTED = "rejected"
 BETA_DPO = 0.1
 from datetime import datetime 
-from dpo_config import get_config as get_dpo_config
-from model_utility import get_model_num_params
-from data_cleansing import cleanse_dataset
 
 
 REMOVE_ADD_TOKEN = {
@@ -56,32 +53,18 @@ def remove_empty_items(items: list):
 
 
 def split_dataset(total_data_path: str, train_data_path: str, dev_data_path: str, seed: int = 42, dev_size: int = 200, max_data_size: int = -1, model: str = ""):
-    """Split the dataset into train and dev with data cleansing.
-    
-    Applies shared data_cleansing pipeline (aligned with G.O.D validator):
-    - Type validation & stringify
-    - Empty field removal (prompt/chosen/rejected)
-    - Identical chosen/rejected removal (prevents DPO loss ≈ ln(2))
-    - Short text filtering (min_length=5)
-    - Repetition detection
-    - Low information content filtering
-    - Deduplication
-    - [PAD] token removal
-    """
+    """Split the dataset into train and dev"""
     # Load the dataset
     with open(total_data_path, 'r') as file:
         data = json.load(file)
     
     random.seed(seed)
     random.shuffle(data)
-    
-    # --- Data cleansing via shared module ---
-    pad_tokens = ["[PAD]"]
+    stringify_wrong_item(data)
+    data = remove_empty_items(data)
     if model in REMOVE_ADD_TOKEN:
-        pad_tokens.append(REMOVE_ADD_TOKEN[model])
-        print(f"Adding model-specific token '{REMOVE_ADD_TOKEN[model]}' to pad_tokens for {model}")
-    
-    data = cleanse_dataset(data, "dpo", pad_tokens=pad_tokens)
+        print(f"Removing {REMOVE_ADD_TOKEN[model]} token from {model}")
+        data = remove_sep_token(data, REMOVE_ADD_TOKEN[model])
     
     if max_data_size > 0:
         data = data[:max_data_size]
@@ -173,26 +156,8 @@ def main(training_request_path: str):
         print(f"Max data size is {max_data_size}, so we will only extract {max_data_size} samples randomly")
     
     model_name = training_request["train_request"]["model_name"]
-    dev_size = int(training_request["train_request"].get("dev_size", 0) or 0)
-    if dev_size <= 0:
-        try:
-            model_path = training_request["train_request"]["model_path"]
-            param_nums = get_model_num_params(model_name, model_path)
-            dpo_cfg = get_dpo_config(param_nums)
-            dev_size = dpo_cfg.get("dev_size", 200)
-            print(f"dev_size={dev_size} (from dpo_config, param_nums={param_nums})")
-        except Exception as e:
-            dev_size = 200
-            print(f"dev_size fallback to {dev_size} (dpo_config lookup failed: {e})")
-
-    split_dataset(
-        total_path,
-        train_path,
-        dev_path,
-        dev_size=dev_size,
-        max_data_size=max_data_size,
-        model=model_name,
-    )
+    
+    split_dataset(total_path, train_path, dev_path, max_data_size=max_data_size, model=model_name)
     t2 = datetime.now()
     print(f"Tokenization completed in {(t2 - t1).seconds} seconds")
 
