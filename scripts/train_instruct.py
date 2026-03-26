@@ -433,8 +433,8 @@ def main():
         )
         # Use a wider sweep range: 10× below to 10× above the config LR.
         # The finder will stop early if loss diverges before reaching end_lr.
-        min_lr = training_args.learning_rate * 0.98
-        max_lr = training_args.learning_rate * 1.25
+        min_lr = training_args.learning_rate * 0.97
+        max_lr = training_args.learning_rate * 1.27
 
         try:
             effective_lr, best_state_dict, _, num_evals = find_lr_and_continue(
