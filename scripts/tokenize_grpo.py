@@ -12,6 +12,7 @@ from datetime import datetime
 import shutil
 from grpo_config import get_grpo_config
 from model_utility import get_model_num_params
+from data_cleansing import cleanse_dataset
 
     
 
@@ -24,7 +25,17 @@ def stringify_wrong_item(items):
 
 
 def split_dataset(total_data_path: str, train_data_path: str, dev_data_path: str, seed: int = 42, dev_size: int = 200):
-    """Split the dataset into train and dev"""
+    """Split the dataset into train and dev with data cleansing.
+    
+    Applies shared data_cleansing pipeline (aligned with G.O.D validator):
+    - Type validation & stringify
+    - Empty prompt removal (prompts must have substance for reward functions)
+    - Short text filtering (min_length=10 for prompts)
+    - Repetition detection
+    - Low information content filtering
+    - Deduplication
+    - [PAD] token removal
+    """
     # Load the dataset
     with open(total_data_path, 'r') as file:
         data = json.load(file)
@@ -32,17 +43,20 @@ def split_dataset(total_data_path: str, train_data_path: str, dev_data_path: str
     random.seed(seed)
     random.shuffle(data)
     
+    # --- Data cleansing via shared module ---
+    # GRPO prompts need min_length=10 because short prompts produce
+    # meaningless reward signals that destroy RL training.
+    data = cleanse_dataset(data, "grpo")
+    
     # Split the dataset into train and dev
     dev_items = data[:dev_size]
     train_items = data[dev_size:]
     
     # Save the train and dev datasets
     with open(train_data_path, 'w') as file:
-        stringify_wrong_item(train_items)
         json.dump(train_items, file, ensure_ascii=False)
     
     with open(dev_data_path, 'w') as file:
-        stringify_wrong_item(dev_items)
         json.dump(dev_items, file, ensure_ascii=False)
         
     print(f"split {total_data_path} ({len(data)} items) into {train_data_path} ({len(train_items)} items) and {dev_data_path} ({len(dev_items)} items)")
