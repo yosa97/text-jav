@@ -52,7 +52,7 @@ from customized_trainer import resize_if_needed, set_generation_config, CustomEv
 
 LOCAL_RANK = int(os.getenv("LOCAL_RANK", "0"))
 GRPO_DEFAULT_NUM_GENERATIONS = 2
-BETA_GRPO = 0.1
+BETA_GRPO = 0.5
 STANDARD_GRPO_EXTRA_COLUMN = "extra_data"
 STANDARD_GRPO_PROMPT_COLUMN = "prompt"
 

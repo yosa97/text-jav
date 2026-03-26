@@ -355,33 +355,21 @@ def cleanse_dataset(items, task_type, **kwargs):
     repetition_threshold = kwargs.get("repetition_threshold", 0.5)
     pad_tokens = kwargs.get("pad_tokens", ["[PAD]"])
     
-    # --- Step 1: Stringify all fields ---
     items = stringify_all_fields(items)
-    
-    # --- Step 2: Remove pad tokens ---
     items = remove_pad_tokens(items, pad_tokens)
-    
-    # --- Step 3: Filter empty required fields ---
     items = filter_empty_fields(items, required_fields)
-    
-    # --- Step 4: Filter non-string types ---
     items = filter_non_string_types(items, type_check_fields)
-    
-    # --- Step 5: DPO-specific: Remove identical chosen/rejected ---
+
     if task_type == "dpo":
         pair_fields = kwargs.get("pair_fields", ("chosen", "rejected"))
         items = remove_identical_pairs(items, pair_fields[0], pair_fields[1])
+
+    if task_type != "grpo":
+        items = filter_short_texts(items, content_fields, min_length=min_length)
     
-    # --- Step 6: Filter short texts ---
-    items = filter_short_texts(items, content_fields, min_length=min_length)
+    if task_type != "grpo":
+        items = filter_repetitive_content(items, content_fields, threshold=repetition_threshold)
     
-    # --- Step 7: Filter repetitive content ---
-    items = filter_repetitive_content(items, content_fields, threshold=repetition_threshold)
-    
-    # --- Step 8: Filter low information content ---
-    items = filter_low_info_content(items, content_fields)
-    
-    # --- Step 9: Deduplication (last step to avoid hash overhead on dirty data) ---
     items = deduplicate_items(items, key_fields)
     
     final_count = len(items)
